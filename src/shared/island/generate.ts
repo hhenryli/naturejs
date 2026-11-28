@@ -1,18 +1,30 @@
 import { hashDate, mulberry32, randInt, shuffle } from "./random";
-import type { Content, Edge, Island, IslandNode } from "./types";
+import type { Content, Edge, Island, IslandNode, Clue, Rarity } from "./types";
 import { UnionFind } from "./unionFind";
+import { RARITY_RANK } from "./utils";
 
-
-const ROWS = 6;
-const COLS = 5;
+export const ROWS = 8;
+export const COLS = 7;
+export const CELL = 100;
 const CENTER_ROW = (ROWS - 1) / 2;
 const CENTER_COL = (COLS - 1) / 2;
 const CAMP_ROW = ROWS - 1;
 const CAMP_COL = (COLS - 1) / 2;
+const MIN_NODES = 30;
+const MAX_NODES = 40;
 const LEFTOVER_CHANCE = 0.25;
+const DIAG_CHANCE = 0.3;
 
-export function candidateEdges(nodes: IslandNode[]) {
+export function candidateEdges(rng: () => number, campId: number, nodes: IslandNode[]): Edge[] {
   const edges: Edge[] = [];
+
+  function addEdge(r1: number, c1: number, r2: number, c2: number) {
+    const nodeOne = graph[r1]![c1];
+    const nodeTwo = graph[r2]![c2];
+    if (nodeOne != null && nodeTwo != null)
+      edges.push([nodeOne, nodeTwo])
+  }
+
   const graph: (number | null)[][] = [];
 
   for (let row = 0; row < ROWS; row++) {
@@ -38,6 +50,21 @@ export function candidateEdges(nodes: IslandNode[]) {
     }
   }
 
+  for (let i = 0; i < ROWS - 1; i++) {
+    for (let j = 0; j < COLS - 1; j++) {
+      if (i + 1 === CAMP_ROW && j === CAMP_COL - 1)
+        addEdge(i, j, i + 1, j + 1);
+      else if (i + 1 === CAMP_ROW && j === CAMP_COL)
+        addEdge(i, j + 1, i + 1, j);
+      else if (rng() < DIAG_CHANCE) {
+        if (rng() > 0.5)
+          addEdge(i, j, i + 1, j + 1);
+        else
+          addEdge(i, j + 1, i + 1, j);
+      }
+    }
+  }
+
   return edges;
 }
 
@@ -52,15 +79,15 @@ export function generateNodes(rng: () => number): IslandNode[] {
 
       const distanceFromCenter = Math.sqrt(( (row - CENTER_ROW)**2 + (col - CENTER_COL)**2 ));
       const normDistance = distanceFromCenter / maxDistance; 
-      const keepChance = 1.3 - normDistance ** 2;
+      const keepChance = 1.1 - normDistance ** 2;
 
       const offsetX = 60 * rng() - 30;
       const offsetY = 60 * rng() - 30;
 
       const node: IslandNode = {
         id: counter,
-        x: col * 100 + 50 + offsetX,
-        y: row * 100 + 50 + offsetY,
+        x: col * CELL + CELL / 2 + offsetX,
+        y: row * CELL  + CELL / 2 + offsetY,
         row: row,
         col: col
       }
@@ -75,15 +102,20 @@ export function generateNodes(rng: () => number): IslandNode[] {
   return result;
 }
 
-export function chooseEdges(rng: () => number, nodeCount: number, candidates: Edge[]): {chosen: Edge[], connected: boolean} {
+export function chooseEdges(rng: () => number, campId: number, nodeCount: number, candidates: Edge[]): {chosen: Edge[], connected: boolean} {
   const shuffled = shuffle(rng, candidates);
+
+  const campEdges = shuffled.filter((edge) => edge[0] === campId || edge[1] === campId);
+  const otherEdges = shuffled.filter((edge) => edge[0] !== campId && edge[1] !== campId);
+
+  const orderedEdges = [...campEdges, ...otherEdges];
 
   const unionFind = new UnionFind(nodeCount);
   
   const chosen: Edge[] = [];
   const leftovers: Edge[] = [];
 
-  for (const edge of shuffled) {
+  for (const edge of orderedEdges) {
     const thisNode = edge[0];
     const otherNode = edge[1];
     if ( unionFind.find(thisNode) !== unionFind.find(otherNode) ) {
@@ -112,18 +144,16 @@ export function generateIsland(date: string): Island {
   for (let i = 0; i < 100; i++) {
     const islandNodes: IslandNode[] = generateNodes(rng);
     const length: number = islandNodes.length;
-    const campId: number = islandNodes.find((node) => node.col == CENTER_COL && node.row == CAMP_ROW)!.id;
+    const campId: number = islandNodes.find((node) => node.col == CAMP_COL && node.row == CAMP_ROW)!.id;
 
-    if (length < 18 || length > 24) continue;
+    if (length < MIN_NODES || length > MAX_NODES) continue;
 
-    const edges: Edge[] = candidateEdges(islandNodes);
-    const {chosen, connected} = chooseEdges(rng, islandNodes.length, edges);
+    const edges: Edge[] = candidateEdges(rng, campId, islandNodes);
+    const {chosen, connected} = chooseEdges(rng, campId, islandNodes.length, edges);
 
     if (!connected) continue;
     
     const adjacency: number[][] = Array.from({length: length}, () => []);
-
-    // if (adjacency[campId]?.length! < 2) continue;
 
     // adjacencey looks like [ [], [], [] ]
     // each index is the node, so we loop through edges and if edge is say [0, 1]
@@ -137,10 +167,20 @@ export function generateIsland(date: string): Island {
       adjacency[other]!.push(first);
     }
 
-    const contents = placeContents(rng, adjacency, campId);
-    if (contents == null) continue;
+    let count = 0;
+    for (const neighbor of adjacency[campId]!) {
+      if (adjacency[neighbor]?.length! >= 2) count += 1;
+    }
 
-    return { islandNodes, adjacency, campId, contents };
+    if (count < 2) continue;
+
+    const contents = placeContents(rng, adjacency, campId);
+    if (contents === null) continue;
+
+
+    const clues = computeClues(adjacency, contents);
+
+    return { islandNodes, adjacency, campId, contents, clues };
   }
 
   throw new Error(`Island could not be generated for ${date}`);
@@ -290,4 +330,32 @@ export function placeContents(rng: () => number, adjacency: number[][], campId: 
 
 
   return contents;
+}
+
+export function computeClues(adjacency: number[][], content: Content[]): Clue[] {
+  const clues: Clue[] = [];
+
+  for (let i = 0; i < adjacency.length; i++) {
+    let track: Rarity | null = null;
+    let claws = 0;
+
+    for (const neighbor of adjacency[i]!) {
+      const neighborContent = content[neighbor];
+
+      if (neighborContent?.kind === 'creature') {
+        const rarity = neighborContent.rarity;
+        if (track === null || RARITY_RANK[rarity] > RARITY_RANK[track]) {
+          track = rarity;
+        }
+      }
+
+      if (neighborContent?.kind === 'predator') {
+        claws += 1
+      }
+    }
+
+    clues[i] = {claws, track};
+  }
+
+  return clues;
 }

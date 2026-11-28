@@ -13,7 +13,8 @@ export type Island = {
   islandNodes: IslandNode[];
   adjacency: number[][]; 
   campId: number;
-  contents: Content[]
+  contents: Content[];
+  clues: Clue[];
 }
 
 export type Rarity = 
@@ -28,6 +29,16 @@ export type Content =
 | {kind: "creature"; rarity: Rarity}
 
 export type Clue = {
-  claws: number;
+  claws?: number;
   track: Rarity | null;
 }
+
+export type GameState = {
+  position: number;        // node you're standing on
+  daylight: number;        // steps left
+  revealed: boolean[];     // revealed[id] = visited at some point today
+  satchel: number[];       // node ids of creatures carried, not yet safe
+  banked: number[];        // node ids of creatures brought back to camp
+  status: 'exploring' | 'dayOver';
+  lastEvent: 'found' | 'caught' | 'banked' | null;  // for showing a message
+};

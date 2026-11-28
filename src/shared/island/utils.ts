@@ -1,4 +1,4 @@
-import type { Content } from "./types";
+import type { Island, Content, Rarity } from "./types";
 
 export function colorFor(content: Content) {
   switch(content.kind) {
@@ -21,3 +21,15 @@ export function colorFor(content: Content) {
       return 'red';
   }
 }
+
+export function rarityOf(island: Island, id: number): string {
+  const content = island.contents[id]!;
+  return content.kind === 'creature' ? content.rarity : '?';
+}
+
+export const RARITY_RANK: Record<Rarity, number> = {
+  common: 1,
+  uncommon: 2,
+  rare: 3,
+  legendary: 4,
+};
