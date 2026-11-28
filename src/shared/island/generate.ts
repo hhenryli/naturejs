@@ -1,0 +1,293 @@
+import { hashDate, mulberry32, randInt, shuffle } from "./random";
+import type { Content, Edge, Island, IslandNode } from "./types";
+import { UnionFind } from "./unionFind";
+
+
+const ROWS = 6;
+const COLS = 5;
+const CENTER_ROW = (ROWS - 1) / 2;
+const CENTER_COL = (COLS - 1) / 2;
+const CAMP_ROW = ROWS - 1;
+const CAMP_COL = (COLS - 1) / 2;
+const LEFTOVER_CHANCE = 0.25;
+
+export function candidateEdges(nodes: IslandNode[]) {
+  const edges: Edge[] = [];
+  const graph: (number | null)[][] = [];
+
+  for (let row = 0; row < ROWS; row++) {
+    graph.push(Array(COLS).fill(null));
+  }
+
+  for (const node of nodes) {
+    graph[node.row]![node.col] = node.id;
+  }
+
+  for (const node of nodes) {
+    const row = node.row;
+    const col = node.col;
+
+    if (col + 1 < COLS && graph[row]![col + 1] !== null) {
+      const rightId = graph[row]![col + 1]!
+      edges.push([node.id, rightId])
+    }
+
+    if (row + 1 < ROWS && graph[row + 1]![col] !== null) {
+      const downId = graph[row + 1]![col]!
+      edges.push([node.id, downId])
+    }
+  }
+
+  return edges;
+}
+
+export function generateNodes(rng: () => number): IslandNode[] {
+  const maxDistance = Math.hypot(CENTER_ROW, CENTER_COL);
+  const result: IslandNode[] = [];
+  let counter = 0;
+
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      if (row === CAMP_ROW && col !== CAMP_COL) continue;
+
+      const distanceFromCenter = Math.sqrt(( (row - CENTER_ROW)**2 + (col - CENTER_COL)**2 ));
+      const normDistance = distanceFromCenter / maxDistance; 
+      const keepChance = 1.3 - normDistance ** 2;
+
+      const offsetX = 60 * rng() - 30;
+      const offsetY = 60 * rng() - 30;
+
+      const node: IslandNode = {
+        id: counter,
+        x: col * 100 + 50 + offsetX,
+        y: row * 100 + 50 + offsetY,
+        row: row,
+        col: col
+      }
+      
+      if (rng() < keepChance || row === CAMP_ROW && col === CAMP_COL) {
+        counter++;
+        result.push(node);
+      }
+    }
+  }
+
+  return result;
+}
+
+export function chooseEdges(rng: () => number, nodeCount: number, candidates: Edge[]): {chosen: Edge[], connected: boolean} {
+  const shuffled = shuffle(rng, candidates);
+
+  const unionFind = new UnionFind(nodeCount);
+  
+  const chosen: Edge[] = [];
+  const leftovers: Edge[] = [];
+
+  for (const edge of shuffled) {
+    const thisNode = edge[0];
+    const otherNode = edge[1];
+    if ( unionFind.find(thisNode) !== unionFind.find(otherNode) ) {
+      unionFind.union(thisNode, otherNode);
+      chosen.push(edge);
+    }
+    else {
+      leftovers.push(edge);
+    }
+  }
+
+  const connected = nodeCount - 1 === chosen.length;
+
+  for (const leftover of leftovers) {
+    if (rng() < LEFTOVER_CHANCE) {
+      chosen.push(leftover);
+    }
+  }
+
+  return { chosen: chosen, connected: connected } ;
+}
+
+export function generateIsland(date: string): Island {
+  const rng: () => number = mulberry32(hashDate(date));
+
+  for (let i = 0; i < 100; i++) {
+    const islandNodes: IslandNode[] = generateNodes(rng);
+    const length: number = islandNodes.length;
+    const campId: number = islandNodes.find((node) => node.col == CENTER_COL && node.row == CAMP_ROW)!.id;
+
+    if (length < 18 || length > 24) continue;
+
+    const edges: Edge[] = candidateEdges(islandNodes);
+    const {chosen, connected} = chooseEdges(rng, islandNodes.length, edges);
+
+    if (!connected) continue;
+    
+    const adjacency: number[][] = Array.from({length: length}, () => []);
+
+    // if (adjacency[campId]?.length! < 2) continue;
+
+    // adjacencey looks like [ [], [], [] ]
+    // each index is the node, so we loop through edges and if edge is say [0, 1]
+    // then adjacency[0] is the first [], and we want to push 1
+    // adjacency[0].push(1)
+    for (const edge of chosen) {
+      const first = edge[0];
+      const other = edge[1];
+
+      adjacency[first]!.push(other);
+      adjacency[other]!.push(first);
+    }
+
+    const contents = placeContents(rng, adjacency, campId);
+    if (contents == null) continue;
+
+    return { islandNodes, adjacency, campId, contents };
+  }
+
+  throw new Error(`Island could not be generated for ${date}`);
+  
+}
+
+export function bfsDepth(adjacency: number[][], campId: number): number[] {
+  const queue: number[] = [campId];
+  const depth: number[] = [];
+  depth[campId] = 0;
+
+  while (queue.length > 0) {
+    const node: number = queue.shift()!;
+    
+    for (const neighbor of adjacency[node]!) {
+      if (depth[neighbor] === undefined) {
+        depth[neighbor] = depth[node]! + 1;
+        queue.push(neighbor);
+      }
+    }
+  }
+
+  return depth;
+}
+
+export function isSafelyReachable(adjacency: number[][], contents: Content[], campId: number, targetId: number): boolean {
+  const queue: number[] = [campId];
+  const visited: boolean[] = [];
+  visited[campId] = true;
+
+  while (queue.length > 0) {
+    const node: number = queue.shift()!;
+
+    for (const neighbor of adjacency[node]!) {
+      const isPredator = contents[neighbor]?.kind === 'predator';
+
+      if (!isPredator && !visited[neighbor]) {
+        queue.push(neighbor);
+        visited[neighbor] = true;
+      }
+    }
+  }
+
+  return visited[targetId] === true;
+}
+
+export function placeContents(rng: () => number, adjacency: number[][], campId: number): Content[] | null {
+  // creature and predator rules
+  const PREDATOR_COUNT = 3;
+  const PREDATOR_MIN_DEPTH = 2;
+
+  const LEGENDARY_COUNT = 1;
+  const RARE_COUNT = randInt(rng, 1, 2);
+
+  const UNCOMMON_COUNT = 3;
+  const UNCOMMON_MIN_DEPTH = 3;
+  const UNCOMMON_MAX_DEPTH = 4;
+  
+  const COMMON_COUNT = 4;
+  const COMMON_MIN_DEPTH = 1;
+  const COMMON_MAX_DEPTH = 2;
+  
+  const depths = bfsDepth(adjacency, campId);
+  const farthestDepth = Math.max(...depths);
+  const nodeCount = adjacency.length;
+  const contents: Content[] = Array.from({length: nodeCount}, () => {return {kind: 'empty'}});
+
+  const allowedPredators: number[] = [];
+  const allowedLegendaries: number[] = [];
+  const allowedRares: number[] = [];
+  const allowedUncommons: number[] = [];
+  const allowedCommons: number[] = [];
+
+  // PREDATORS
+  for (let i = 0; i < nodeCount; i++) {
+    if (depths[i]! >= PREDATOR_MIN_DEPTH) {
+      allowedPredators.push(i);
+    }
+  }
+
+  const predators = shuffle(rng, allowedPredators).slice(0, PREDATOR_COUNT);
+  for (const predator of predators) {
+    contents[predator] = {kind : 'predator'}
+  }
+
+
+  // LEGENDARIES
+  for (let i = 0; i < nodeCount; i++) {
+    if (// currently an empty node
+        contents[i]?.kind === 'empty' && 
+        // at a far enough depth (max depth - 1)
+        depths[i]! >= farthestDepth - 1 && 
+        // at least one neighbor is a predator
+        adjacency[i]?.some((neighbor) => contents[neighbor]!.kind === 'predator') &&
+
+        isSafelyReachable(adjacency, contents, campId, i)) {
+      allowedLegendaries.push(i);
+    }
+  }
+  if (allowedLegendaries.length === 0) return null;
+
+  const legendaries = shuffle(rng, allowedLegendaries). slice(0, LEGENDARY_COUNT);
+  for (const legendary of legendaries) {
+    contents[legendary] = {kind : 'creature', rarity: 'legendary'}
+  }
+
+  // RARE
+  for (let i = 0; i < nodeCount; i++) {
+    if (contents[i]?.kind === 'empty' && 
+        depths[i]! >= farthestDepth - 2 && 
+        adjacency[i]?.some((neighbor) => adjacency[neighbor]?.some((innerNeighbor) => contents[innerNeighbor]!.kind === 'predator'))) {
+      allowedRares.push(i);
+    }
+  }
+
+  const rares = shuffle(rng, allowedRares). slice(0, RARE_COUNT);
+  for (const rare of rares) {
+    contents[rare] = {kind : 'creature', rarity: 'rare'}
+  }
+  // UNCOMMON
+  for (let i = 0; i < nodeCount; i++) {
+    if (contents[i]?.kind === 'empty' &&
+        depths[i]! >= UNCOMMON_MIN_DEPTH &&
+        depths[i]! <= UNCOMMON_MAX_DEPTH) {
+      allowedUncommons.push(i);
+    }
+  }
+
+  const uncommons = shuffle(rng, allowedUncommons).slice(0, UNCOMMON_COUNT);
+  for (const uncommon of uncommons) {
+    contents[uncommon] = { kind: 'creature', rarity: 'uncommon' };
+  }
+
+  // COMMON
+  for (let i = 0; i < nodeCount; i++) {
+    if (contents[i]?.kind === 'empty' &&
+        depths[i]! >= COMMON_MIN_DEPTH &&
+        depths[i]! <= COMMON_MAX_DEPTH) {
+      allowedCommons.push(i);
+    }
+  }
+
+  const commons = shuffle(rng, allowedCommons).slice(0, COMMON_COUNT);
+  for (const common of commons) {
+    contents[common] = { kind: 'creature', rarity: 'common' };
+  }
+
+
+  return contents;
+}
