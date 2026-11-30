@@ -5,6 +5,7 @@ import { api } from './routes/api';
 import { forms } from './routes/forms';
 import { menu } from './routes/menu';
 import { triggers } from './routes/triggers';
+import { scheduler } from './routes/scheduler';
 
 const app = new Hono();
 const internal = new Hono();
@@ -15,6 +16,7 @@ internal.route('/triggers', triggers);
 
 app.route('/api', api);
 app.route('/internal', internal);
+app.route('/internal/scheduler', scheduler);
 
 serve({
   fetch: app.fetch,

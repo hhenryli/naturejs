@@ -1,3 +1,5 @@
+import { PublicState } from "./island/types";
+
 export type InitResponse = {
   type: 'init';
   postId: string;
@@ -16,3 +18,19 @@ export type DecrementResponse = {
   postId: string;
   count: number;
 };
+
+export type GameStateResponse = {
+  type: 'state';
+  userId: string;
+  state: PublicState;
+}
+
+export type LeaderboardResponse = {
+  type: 'leaderboard';
+  username: string;
+  score: number | null;
+  totalPlayers: number;
+  rank: number | null;
+  percentile: number | null;
+  top: {member: string, score: number}[];
+}

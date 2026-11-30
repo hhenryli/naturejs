@@ -8,7 +8,6 @@ const DATE: string = '2026-12-20'
 
 const island: Island = generateIsland(DATE);
 const { islandNodes, adjacency, campId, contents, clues } = island;
-const depths = bfsDepth(adjacency, campId);
 
 console.log('camp neighbors', island.adjacency[island.campId]);
 export default function IslandDebug() {

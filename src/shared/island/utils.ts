@@ -1,30 +1,36 @@
-import type { Island, Content, Rarity } from "./types";
+import type { Island, Content, Rarity, GameState, PublicState } from "./types";
 
-export function colorFor(content: Content) {
+export function lookFor(content: Content) {
   switch(content.kind) {
     case 'empty': 
-      return 'white';
+      return 'empty';
     case 'creature':
       switch (content.rarity) {
         case 'legendary':
-          return 'yellow';
+          return 'legendary';
         case 'rare':
-          return 'purple';
+          return 'rare';
         case 'uncommon':
-          return 'blue';
+          return 'uncommon';
         case 'common':
-          return 'gray';
+          return 'common';
         default:
-          return 'white';
+          return 'empty';
       }
     case 'predator':
-      return 'red';
+      return 'predator';
   }
 }
 
-export function rarityOf(island: Island, id: number): string {
-  const content = island.contents[id]!;
-  return content.kind === 'creature' ? content.rarity : '?';
+export function rarityOf(contents: (Content | null)[], id: number): Rarity {
+  let rarity: Rarity = 'common';
+
+  if (contents) {
+    const content = contents[id];
+    rarity = content?.kind === 'creature' ? content.rarity : 'common';
+  } 
+
+  return rarity;
 }
 
 export const RARITY_RANK: Record<Rarity, number> = {
@@ -33,3 +39,27 @@ export const RARITY_RANK: Record<Rarity, number> = {
   rare: 3,
   legendary: 4,
 };
+
+export const RARITY_SCORE: Record<Rarity, number> = {
+  common: 1,
+  uncommon: 3,
+  rare: 8,
+  legendary: 20,
+};
+
+export function toPublicView(island: Island, state: GameState) {
+
+  const revealedContents = island.contents.map((content, id) => state.revealed[id] ? content : null);
+  const revealedClues = island.clues.map((clue, id) => state.revealed[id] ? clue : null);
+
+  const publicState: PublicState = {
+    islandNodes: island.islandNodes,
+    adjacency: island.adjacency,
+    campId: island.campId,
+    state: state,
+    contents: revealedContents,
+    clues: revealedClues,
+  }
+
+  return publicState;
+}

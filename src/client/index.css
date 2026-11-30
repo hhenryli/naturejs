@@ -1,1 +1,185 @@
 @import 'tailwindcss';
+
+:root {
+  --white: #fff;
+  --paper:  #f4efe4;   /* warm paper */
+  --ink:    #2b2420;   /* dark brown ink */
+  --pencil: #88837b;   /* light graphite */
+  --danger: #b23a2e;   /* red */
+  --sea: #dfe6e4;
+  --camp: #f18305;
+  --common:    #5f7f52;   /* sage green */
+  --uncommon:  #3f6e8c;   /* slate blue */
+  --rare:      #6b4a8a;   /* muted violet */
+  --legendary: #a8761a;   /* ochre gold */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --white: #fff;
+    --paper:  #1b1f26;   /* night blue paper */
+    --ink:    #ece4d4;   /* pale, chalk like ink */
+    --pencil: #4f5866;   /* dim gray blue */
+    --danger: #e0574a;   /* brighter red, so it still stands out */
+    --sea: #13171d; 
+    --camp: #ff971f;
+    --common:    #93ba82;
+    --uncommon:  #86b6d4;
+    --rare:      #b9a2dc;
+    --legendary: #e3b84f;
+  }
+}
+
+html, body {
+  background: var(--sea);
+  color: var(--ink);
+}
+
+.path--ink { stroke: var(--ink); }
+.path--pencil { stroke: var(--pencil); stroke-dasharray: 4 4; }
+
+.path { stroke-width: 2; transition: stroke 0.4s; }
+
+.node--pencil {
+  stroke: var(--pencil);
+}
+
+.node--ink {
+  stroke: var(--ink);
+}
+
+.node--ring {
+  stroke-width: 2;
+  stroke: var(--ink);
+}
+
+.neighbor--ring {
+  stroke-width: 1;
+  stroke: var(--pencil);
+  stroke-dasharray: 4 4;
+  fill: none;
+}
+
+.fill--predator { fill: var(--danger); }
+.fill--empty { fill: var(--white); }
+.fill--camp { fill: var(--camp); }
+.fill--common { fill: var(--common); }
+.fill--uncommon { fill: var(--uncommon); }
+.fill--rare { fill: var(--rare); }
+.fill--legendary { fill: var(--legendary); }
+
+
+.result-modal {
+  position: fixed;
+  inset: 0;                     /* covers the whole screen */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--paper) 85%, transparent);  /* map shows faintly behind */
+  z-index: 50;
+}
+
+.result-card {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  padding: 28px 28px 22px;
+  width: min(90%, 340px);
+  text-align: center;
+  box-shadow: 4px 4px 0 var(--ink);   /* flat offset shadow, like a stacked card */
+}
+
+.result-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  margin: 0;
+}
+
+.result-title {
+  font-size: 26px;
+  font-weight: 600;
+  margin: 6px 0 18px;
+}
+
+.result-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--pencil);
+  border-bottom: 1px solid var(--pencil);
+}
+
+.result-score-number {
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.result-score-label {
+  font-size: 13px;
+  opacity: 0.75;
+  margin-top: 4px;
+}
+
+.result-percentile {
+  font-size: 15px;
+  margin: 16px 0 12px;
+}
+
+.result-board {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  text-align: left;
+}
+
+.result-board li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  gap: 8px;
+  padding: 6px 4px;
+  font-size: 14px;
+  border-bottom: 1px dashed var(--pencil);
+}
+
+.result-board li.is-you {
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.board-place { opacity: 0.6; }
+.board-score { font-variant-numeric: tabular-nums; }
+
+.result-footer {
+  font-size: 13px;
+  font-style: italic;
+  opacity: 0.75;
+  margin: 0;
+}
+
+
+.sea   { fill: var(--sea); }
+.coast-outer {
+  fill: url(#hatch);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;   /* turns the dashes into dots */
+}
+
+.coast-inner {
+  fill: none;
+  stroke: var(--pencil);
+  stroke-width: 1;
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
+}
+
+.hatch-line {
+  stroke: var(--pencil);
+  stroke-width: 0.6;
+  opacity: 0.5;
+}

@@ -42,3 +42,12 @@ export type GameState = {
   status: 'exploring' | 'dayOver';
   lastEvent: 'found' | 'caught' | 'banked' | null;  // for showing a message
 };
+
+export type PublicState = {
+  islandNodes: IslandNode[];
+  adjacency: number[][]; 
+  campId: number;
+  state: GameState
+  contents: (Content | null)[];
+  clues: (Clue | null)[];
+}
