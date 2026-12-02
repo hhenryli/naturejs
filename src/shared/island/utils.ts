@@ -1,3 +1,4 @@
+import { COMMON_COUNT, LEGENDARY_COUNT, RARE_COUNT, UNCOMMON_COUNT } from "./generate";
 import type { Island, Content, Rarity, GameState, PublicState } from "./types";
 
 export function lookFor(content: Content) {
@@ -47,16 +48,40 @@ export const RARITY_SCORE: Record<Rarity, number> = {
   legendary: 20,
 };
 
+export const TOTALS: Record<Rarity, number> = {
+  'common': COMMON_COUNT,
+  'uncommon': UNCOMMON_COUNT,
+  'rare': RARE_COUNT,
+  'legendary': LEGENDARY_COUNT
+}
+
+
 export function toPublicView(island: Island, state: GameState) {
+  let publicState: PublicState;
 
-  const revealedContents = island.contents.map((content, id) => state.revealed[id] ? content : null);
-  const revealedClues = island.clues.map((clue, id) => state.revealed[id] ? clue : null);
+  if (state.status === 'dayOver') {
+    publicState = {
+      islandNodes: island.islandNodes,
+      adjacency: island.adjacency,
+      campId: island.campId,
+      state: state,
+      totals: TOTALS,
+      contents: island.contents,
+      clues: island.clues,
+    }
+    return publicState;
+  }
 
-  const publicState: PublicState = {
+  const known = (id: number) => state.revealed[id] || state.scouted.includes(id);
+  const revealedContents = island.contents.map((c, id) => (known(id) ? c : null));
+  const revealedClues = island.clues.map((c, id) => (state.revealed[id] ? c : null));
+  
+  publicState = {
     islandNodes: island.islandNodes,
     adjacency: island.adjacency,
     campId: island.campId,
     state: state,
+    totals: TOTALS,
     contents: revealedContents,
     clues: revealedClues,
   }

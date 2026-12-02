@@ -1,6 +1,8 @@
+/* ---------- font ---------- */
+
 @font-face {
-  font-family: 'Futile';               /* any name you choose */
-  src: url('./fonts/Futile-Regular.otf') format('otf');
+  font-family: 'Futile';
+  src: url('./fonts/Futile-Regular.otf') format('opentype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -15,6 +17,7 @@
   --ink:       #2b2420;
   --pencil:    #a39c90;
   --rule:      #ddd6c8;
+  --sea:       #dfe6e4;
   --danger:    #b23a2e;
   --you:       #9a7432;
   --reach:     #8fa287;
@@ -24,7 +27,7 @@
   --rare:      #6b4a8a;
   --legendary: #a8761a;
 
-  --hand: 'Futile', 'Georgia', serif;
+  --hand: 'Futile', Georgia, serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
 }
 
@@ -36,6 +39,7 @@
     --ink:       #ece4d4;
     --pencil:    #5f6977;
     --rule:      #2c323c;
+    --sea:       #13171d;
     --danger:    #e5625a;
     --you:       #d9a656;
     --reach:     #8fb08a;
@@ -47,10 +51,17 @@
   }
 }
 
-html, body {
+html, body, #root {
   margin: 0;
+  height: 100%;
+  width: 100%;
+  max-width: none;
+}
+
+html, body {
   background: var(--paper);
   color: var(--ink);
+
 }
 
 /* ---------- page layout ---------- */
@@ -58,10 +69,21 @@ html, body {
 .journal {
   display: grid;
   grid-template-rows: auto 1fr auto;   /* header, map, footer */
-  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  max-width: none;
   box-sizing: border-box;
   padding: 28px 44px 24px;
   font-family: var(--hand);
+}
+
+.journal-message {
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  font-family: var(--hand);
+  font-size: 24px;
+  color: var(--ink);
 }
 
 /* ---------- header ---------- */
@@ -125,14 +147,46 @@ html, body {
 /* ---------- map ---------- */
 
 .journal-map {
+  position: relative;     /* so the fog can sit on top */
   min-height: 0;          /* lets the map shrink to fit the middle row */
-  overflow: hidden;
 }
 
 .journal-map svg {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.fog {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;   /* clicks pass through to nodes */
+  background: radial-gradient(circle closest-side, transparent 65%, color-mix(in srgb, var(--paper) 70%, transparent) 100%);
+  opacity: 0;
+  transition: opacity 700ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.fog.is-on {
+  opacity: 1;
+}
+
+/* island and sea */
+.sea { fill: var(--sea); }
+
+.coast-outer {
+  fill: url(#hatch);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;   /* turns the dashes into dots */
+}
+
+.coast-inner {
+  fill: none;
+  stroke: var(--pencil);
+  stroke-width: 1;
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
 }
 
 .hatch-line {
@@ -184,7 +238,33 @@ html, body {
 .node--ink.fill--predator  { fill: var(--danger); stroke: var(--danger); }
 .fill--camp                { fill: var(--ink); stroke: var(--ink); }
 
-/* nodes you can walk to: soft dotted ring and a green dot */
+/* scouted: seen through investigating, not walked */
+.node--scouted {
+  stroke: var(--ink);
+  stroke-dasharray: 2 2;
+}
+.node--scouted.fill--empty     { fill: var(--paper); }
+.node--scouted.fill--common    { fill: var(--common); }
+.node--scouted.fill--uncommon  { fill: var(--uncommon); }
+.node--scouted.fill--rare      { fill: var(--rare); }
+.node--scouted.fill--legendary { fill: var(--legendary); }
+.node--scouted.fill--predator  { fill: var(--danger); stroke: var(--danger); }
+
+.claw-marks path {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+/* investigate mode is on */
+.zoom-toggle.is-active {
+  color: var(--danger);
+  border-bottom-color: var(--danger);
+}
+
+/* nodes you can walk to: dotted ring and a green dot */
 .neighbor--ring {
   fill: none;
   stroke: var(--pencil);
@@ -193,11 +273,11 @@ html, body {
 }
 
 .neighbor--ring ~ .node--pencil {
-  fill: var(--reach);
+  fill: var(--paper);
   stroke: var(--ink);
 }
 
-/* your position: filled ochre dot drawn under the node, so make it a bit bigger */
+/* your position: ochre dot */
 .node--ring {
   fill: var(--you);
   stroke: var(--ink);
@@ -306,12 +386,200 @@ html, body {
   opacity: 0.75;
 }
 
+/* ---------- result card ---------- */
+
+.result-modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--paper) 85%, transparent);  /* map shows faintly behind */
+  z-index: 50;
+  font-family: var(--hand);
+  opacity: 0;
+  visibility: hidden;   /* also blocks clicks while hidden */
+  transition: opacity 300ms ease, visibility 0s linear 300ms;
+}
+
+.result-modal.is-open {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 300ms ease;
+}
+
+.result-card {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  padding: 28px 28px 22px;
+  width: min(90%, 340px);
+  text-align: center;
+  box-shadow: 4px 4px 0 var(--ink);   /* flat offset shadow, like a stacked card */
+  transform: translateY(16px);
+  transition: transform 400ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.result-modal.is-open .result-card {
+  transform: none;
+}
+
+.result-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  margin: 0;
+}
+
+.result-title {
+  font-size: 26px;
+  font-weight: 600;
+  margin: 6px 0 18px;
+}
+
+.result-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--pencil);
+  border-bottom: 1px solid var(--pencil);
+}
+
+.result-score-number {
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.result-score-label {
+  font-size: 13px;
+  opacity: 0.75;
+  margin-top: 4px;
+}
+
+.result-percentile {
+  font-size: 15px;
+  margin: 16px 0 12px;
+}
+
+.result-board {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  text-align: left;
+}
+
+.result-board li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  gap: 8px;
+  padding: 6px 4px;
+  font-size: 14px;
+  border-bottom: 1px dashed var(--pencil);
+}
+
+.result-board li.is-you {
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.board-place { opacity: 0.6; }
+.board-score { font-variant-numeric: tabular-nums; }
+
+.result-footer {
+  font-size: 13px;
+  font-style: italic;
+  opacity: 0.75;
+  margin: 0;
+}
+
+.result-button {
+  margin-top: 20px;
+  font-family: var(--hand);
+  font-size: 18px;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-bottom: 1px dashed var(--pencil);
+  padding: 0 0 2px;
+  cursor: pointer;
+}
+
+/* "see results" button after closing the card */
+.results-toggle {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 40;
+  font-family: var(--hand);
+  font-size: 18px;
+  color: var(--paper);
+  background: var(--ink);
+  border: none;
+  border-radius: 999px;
+  padding: 8px 18px;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity 250ms ease, transform 250ms ease, visibility 0s linear 250ms;
+}
+
+.results-toggle.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 250ms ease 150ms, transform 250ms ease 150ms;
+}
+
+/* ---------- Field Guide ---------- */
+
+.field-guide-title {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.field-guide-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.field-guide-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+}
+
+.field-guide-count { font-variant-numeric: tabular-nums; }
+
+.field-guide-row.is-done .field-guide-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--pencil);
+}
+
+.track--bg-common    { background: var(--common); }
+.track--bg-uncommon  { background: var(--uncommon); }
+.track--bg-rare      { background: var(--rare); }
+.track--bg-legendary { background: var(--legendary); }
+
+
 /* ---------- phones ---------- */
 
 @media (max-width: 760px) {
   .journal {
     padding: 18px 16px;
-    height: 100dvh;
   }
 
   .journal-header .date,

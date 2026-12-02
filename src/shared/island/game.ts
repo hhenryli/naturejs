@@ -1,6 +1,7 @@
 import type { Island, GameState } from "./types";
 
 export const DAYLIGHT = 15;
+export const INVESTIGATE_COST = 1;
 
 export function newGame(island: Island): GameState {
   const revealed = Array(island.islandNodes.length).fill(false);
@@ -10,8 +11,10 @@ export function newGame(island: Island): GameState {
 
   const initialGame: GameState = {
     position: island.campId,
-    daylight: DAYLIGHT,
+    daylight: island.daylight,
+    maxDaylight: island.daylight,
     revealed: revealed,
+    scouted: [],
     satchel: [],
     banked: [],
     status: 'exploring',
@@ -64,4 +67,34 @@ export function move(island: Island, state: GameState, target: number): GameStat
   }
 
   return next;
+}
+
+// in game.ts, below move
+function endIfDark(island: Island, next: GameState): GameState {
+  if (next.daylight <= 0) {
+    next.daylight = 0;                           
+    if (next.position !== island.campId) next.satchel = []; 
+    next.status = 'dayOver';
+  }
+  return next;
+}
+
+export function endDay(state: GameState): GameState {
+  if (state.status === 'dayOver') return state;
+  return {...state, status: 'dayOver'};
+}
+
+export function investigate(island: Island, state: GameState, target: number): GameState {
+  if (state.status !== 'exploring') return state;
+  if (!island.adjacency[state.position]?.includes(target)) return state;   // neighbors only
+  if (state.revealed[target] || state.scouted.includes(target)) return state;   // already known
+  if (state.daylight < INVESTIGATE_COST) return state;
+
+  const next: GameState = {
+    ...state,
+    daylight: state.daylight - INVESTIGATE_COST,
+    scouted: [...state.scouted, target],
+    lastEvent: 'scouted',
+  };
+  return endIfDark(island, next);
 }

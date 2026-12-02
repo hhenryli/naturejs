@@ -22,6 +22,7 @@ export type DecrementResponse = {
 export type GameStateResponse = {
   type: 'state';
   userId: string;
+  date: string;
   state: PublicState;
 }
 

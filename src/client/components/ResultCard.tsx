@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Content } from "../../shared/island/types";
 import type { LeaderboardResponse } from "../../shared/api";
 
-export default function ResultCard() {
+export default function ResultCard( {open, onViewMap}: {open: boolean, onViewMap: () => void} ) {
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null);
   const score = leaderboard?.score;
 
@@ -24,13 +24,14 @@ export default function ResultCard() {
     getLeaderboard();
   }, [])
 
-  if (!leaderboard) return <div>Leaderboard loading...</div>
+  if (!leaderboard) return null;
+  const openClass = open ? 'is-open' : '';
 
   return (
-    <div className="result-modal">
+    <div className={`result-modal ${openClass}`}>
       <div className="result-card">
-        <p className="result-eyebrow">Field notes · end of day</p>
         <h1 className="result-title">The light is gone</h1>
+        <p className="result-footer">A new island appears tomorrow.</p>
 
         <div className="result-score">
           <span className="result-score-number">{score}</span>
@@ -56,7 +57,9 @@ export default function ResultCard() {
           ))}
         </ol>
 
-        <p className="result-footer">A new island appears tomorrow.</p>
+        <button className="result-button" onClick={onViewMap}>
+          View map
+        </button>
       </div>
     </div>
   )

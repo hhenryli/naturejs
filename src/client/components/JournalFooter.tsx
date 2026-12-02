@@ -1,5 +1,6 @@
 import type { PublicState } from '../../shared/island/types';
 import { rarityOf } from '../../shared/island/utils';
+import FieldGuide from './FieldGuide';
 
 type Props = {
   view: PublicState;
@@ -21,12 +22,7 @@ export default function JournalFooter({ view }: Props) {
 
   return (
     <footer className="journal-footer">
-      <div className="legend">
-        <span className="legend-item"><i className="key key--walked" />walked</span>
-        <span className="legend-item"><i className="key key--you" />you</span>
-        <span className="legend-item"><i className="key key--reach" />in reach</span>
-        <span className="legend-item"><i className="key key--unexplored" />unexplored</span>
-      </div>
+      <FieldGuide totals={view.totals} state={view.state} contents={view.contents}/>
 
       <div className="inventory">
         <div className="inventory-item">

@@ -3,17 +3,32 @@ import type { Content, Edge, Island, IslandNode, Clue, Rarity } from "./types";
 import { UnionFind } from "./unionFind";
 import { RARITY_RANK } from "./utils";
 
-export const ROWS = 8;
-export const COLS = 7;
+export const ROWS = 9;
+export const COLS = 9;
 export const CELL = 100;
 const CENTER_ROW = (ROWS - 1) / 2;
 const CENTER_COL = (COLS - 1) / 2;
-const CAMP_ROW = ROWS - 1;
+const CAMP_ROW = (ROWS - 1) / 2;
 const CAMP_COL = (COLS - 1) / 2;
-const MIN_NODES = 30;
-const MAX_NODES = 40;
-const LEFTOVER_CHANCE = 0.25;
+const MIN_NODES = 48;
+const MAX_NODES = 62;
+const LEFTOVER_CHANCE = 0.45;
+const MIN_LOOPS = 8;
 const DIAG_CHANCE = 0.3;
+
+  // creature and predator rules
+export const PREDATOR_COUNT = 5;
+const PREDATOR_MIN_DEPTH = 3;
+
+export const COMMON_COUNT = 9;
+export const UNCOMMON_COUNT = 6;
+export const RARE_COUNT = 3;
+export const LEGENDARY_COUNT = 1;
+
+const COMMON_BAND:   [number, number] = [0.25, 0.55];
+const UNCOMMON_BAND: [number, number] = [0.45, 0.8];
+const RARE_BAND:     [number, number] = [0.7, 1];
+
 
 export function candidateEdges(rng: () => number, campId: number, nodes: IslandNode[]): Edge[] {
   const edges: Edge[] = [];
@@ -50,20 +65,20 @@ export function candidateEdges(rng: () => number, campId: number, nodes: IslandN
     }
   }
 
-  for (let i = 0; i < ROWS - 1; i++) {
-    for (let j = 0; j < COLS - 1; j++) {
-      if (i + 1 === CAMP_ROW && j === CAMP_COL - 1)
-        addEdge(i, j, i + 1, j + 1);
-      else if (i + 1 === CAMP_ROW && j === CAMP_COL)
-        addEdge(i, j + 1, i + 1, j);
-      else if (rng() < DIAG_CHANCE) {
-        if (rng() > 0.5)
-          addEdge(i, j, i + 1, j + 1);
-        else
-          addEdge(i, j + 1, i + 1, j);
-      }
-    }
-  }
+  // for (let i = 0; i < ROWS - 1; i++) {
+  //   for (let j = 0; j < COLS - 1; j++) {
+  //     if (i + 1 === CAMP_ROW && j === CAMP_COL - 1)
+  //       addEdge(i, j, i + 1, j + 1);
+  //     else if (i + 1 === CAMP_ROW && j === CAMP_COL)
+  //       addEdge(i, j + 1, i + 1, j);
+  //     else if (rng() < DIAG_CHANCE) {
+  //       if (rng() > 0.5)
+  //         addEdge(i, j, i + 1, j + 1);
+  //       else
+  //         addEdge(i, j + 1, i + 1, j);
+  //     }
+  //   }
+  // }
 
   return edges;
 }
@@ -75,7 +90,6 @@ export function generateNodes(rng: () => number): IslandNode[] {
 
   for (let row = 0; row < ROWS; row++) {
     for (let col = 0; col < COLS; col++) {
-      if (row === CAMP_ROW && col !== CAMP_COL) continue;
 
       const distanceFromCenter = Math.sqrt(( (row - CENTER_ROW)**2 + (col - CENTER_COL)**2 ));
       const normDistance = distanceFromCenter / maxDistance; 
@@ -142,7 +156,7 @@ export function generateIsland(date: string): Island {
   const rng: () => number = mulberry32(hashDate(date));
 
   for (let i = 0; i < 100; i++) {
-    const islandNodes: IslandNode[] = generateNodes(rng);
+    const islandNodes: IslandNode[] = keepCampComponent(generateNodes(rng));
     const length: number = islandNodes.length;
     const campId: number = islandNodes.find((node) => node.col == CAMP_COL && node.row == CAMP_ROW)!.id;
 
@@ -151,6 +165,7 @@ export function generateIsland(date: string): Island {
     const edges: Edge[] = candidateEdges(rng, campId, islandNodes);
     const {chosen, connected} = chooseEdges(rng, campId, islandNodes.length, edges);
 
+    if (chosen.length - (length - 1) < MIN_LOOPS) continue;
     if (!connected) continue;
     
     const adjacency: number[][] = Array.from({length: length}, () => []);
@@ -180,7 +195,11 @@ export function generateIsland(date: string): Island {
 
     const clues = computeClues(adjacency, contents);
 
-    return { islandNodes, adjacency, campId, contents, clues };
+    const depths = bfsDepth(adjacency, campId);
+    const farthest = Math.max(...depths);
+    const daylight = 2 * farthest + 12;
+    console.log(daylight);
+    return { islandNodes, adjacency, campId, contents, clues, daylight };
   }
 
   throw new Error(`Island could not be generated for ${date}`);
@@ -227,27 +246,63 @@ export function isSafelyReachable(adjacency: number[][], contents: Content[], ca
   return visited[targetId] === true;
 }
 
+export function countSafelyReachable(adjacency: number[][], contents: Content[], campId: number): number {
+  const queue: number[] = [campId];
+  const visited: boolean[] = [];
+  visited[campId] = true;
+  let count = 1;
+
+  while (queue.length > 0) {
+    const nodeId: number = queue.shift()!;
+
+    for (const neighbor of adjacency[nodeId]!) {
+      const isPredator = contents[neighbor]?.kind === 'predator';
+
+      if (!isPredator && !visited[neighbor]) {
+        queue.push(neighbor);
+        visited[neighbor] = true;
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+// keeps only nodes connected to camp through grid neighbors, then renumbers ids
+function keepCampComponent(nodes: IslandNode[]): IslandNode[] {
+  const at = new Map<string, IslandNode>();
+  for (const n of nodes) at.set(`${n.row},${n.col}`, n);
+
+  const camp = at.get(`${CAMP_ROW},${CAMP_COL}`)!;
+  const seen = new Set<IslandNode>([camp]);
+  const queue = [camp];
+
+  while (queue.length > 0) {
+    const n = queue.shift()!;
+    for (const [dr, dc] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      const next = at.get(`${n.row + dr},${n.col + dc}`);
+      if (next && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+
+  return nodes.filter((n) => seen.has(n)).map((n, i) => ({ ...n, id: i }));
+}
+
 export function placeContents(rng: () => number, adjacency: number[][], campId: number): Content[] | null {
-  // creature and predator rules
-  const PREDATOR_COUNT = 3;
-  const PREDATOR_MIN_DEPTH = 2;
-
-  const LEGENDARY_COUNT = 1;
-  const RARE_COUNT = randInt(rng, 1, 2);
-
-  const UNCOMMON_COUNT = 3;
-  const UNCOMMON_MIN_DEPTH = 3;
-  const UNCOMMON_MAX_DEPTH = 4;
-  
-  const COMMON_COUNT = 4;
-  const COMMON_MIN_DEPTH = 1;
-  const COMMON_MAX_DEPTH = 2;
-  
   const depths = bfsDepth(adjacency, campId);
   const farthestDepth = Math.max(...depths);
   const nodeCount = adjacency.length;
+  const ids = depths.map((_, i) => i);
   const contents: Content[] = Array.from({length: nodeCount}, () => {return {kind: 'empty'}});
 
+  const band = (lo: number, hi: number) =>     // node ids whose depth is in [lo*far, hi*far]
+    ids.filter((id) => 
+                depths[id]! >= Math.max(2, Math.ceil(lo * farthestDepth)) && 
+                depths[id]! <= Math.floor(hi * farthestDepth));
+  
   const allowedPredators: number[] = [];
   const allowedLegendaries: number[] = [];
   const allowedRares: number[] = [];
@@ -255,6 +310,7 @@ export function placeContents(rng: () => number, adjacency: number[][], campId: 
   const allowedCommons: number[] = [];
 
   // PREDATORS
+  
   for (let i = 0; i < nodeCount; i++) {
     if (depths[i]! >= PREDATOR_MIN_DEPTH) {
       allowedPredators.push(i);
@@ -266,6 +322,7 @@ export function placeContents(rng: () => number, adjacency: number[][], campId: 
     contents[predator] = {kind : 'predator'}
   }
 
+  if (countSafelyReachable(adjacency, contents, campId) < adjacency.length - PREDATOR_COUNT) return null;
 
   // LEGENDARIES
   for (let i = 0; i < nodeCount; i++) {
@@ -290,7 +347,7 @@ export function placeContents(rng: () => number, adjacency: number[][], campId: 
   // RARE
   for (let i = 0; i < nodeCount; i++) {
     if (contents[i]?.kind === 'empty' && 
-        depths[i]! >= farthestDepth - 2 && 
+        band(...RARE_BAND).includes(i) && 
         adjacency[i]?.some((neighbor) => adjacency[neighbor]?.some((innerNeighbor) => contents[innerNeighbor]!.kind === 'predator'))) {
       allowedRares.push(i);
     }
@@ -303,8 +360,7 @@ export function placeContents(rng: () => number, adjacency: number[][], campId: 
   // UNCOMMON
   for (let i = 0; i < nodeCount; i++) {
     if (contents[i]?.kind === 'empty' &&
-        depths[i]! >= UNCOMMON_MIN_DEPTH &&
-        depths[i]! <= UNCOMMON_MAX_DEPTH) {
+        band(...UNCOMMON_BAND).includes(i)) {
       allowedUncommons.push(i);
     }
   }
@@ -317,8 +373,7 @@ export function placeContents(rng: () => number, adjacency: number[][], campId: 
   // COMMON
   for (let i = 0; i < nodeCount; i++) {
     if (contents[i]?.kind === 'empty' &&
-        depths[i]! >= COMMON_MIN_DEPTH &&
-        depths[i]! <= COMMON_MAX_DEPTH) {
+        band(...COMMON_BAND).includes(i)) {
       allowedCommons.push(i);
     }
   }

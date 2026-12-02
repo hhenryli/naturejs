@@ -1,6 +1,6 @@
 import type { IslandNode, Rarity } from '../../shared/island/types';
 
-export type Look = 'ink' | 'pencil';
+export type Look = 'ink' | 'pencil' | 'scouted';
 
 type Props = {
   node: IslandNode;
@@ -8,14 +8,13 @@ type Props = {
   nodeType: string;          // 'camp', 'empty', 'predator', or a rarity, used for fill classes
   isHere: boolean;
   canWalk: boolean;
-  showDanger: boolean;
-  trackRarity: Rarity | null; // null means no track mark
+  claws: number | null;
   onClick: () => void;
 };
 
 // One node on the map: click target, rings, dot, and clue marks.
 export default function MapNode({
-  node, look, nodeType, isHere, canWalk, showDanger, trackRarity, onClick,
+  node, look, nodeType, isHere, canWalk, claws, onClick,
 }: Props) {
   const { x, y } = node;
 
@@ -32,12 +31,12 @@ export default function MapNode({
 
       <circle className={`node node--${look} fill--${nodeType}`} cx={x} cy={y} r={8} />
 
-      {showDanger && (
-        <text x={x - 6} y={y - 12} className="danger-mark">?</text>
-      )}
-
-      {trackRarity && (
-        <text x={x + 6} y={y - 12} className={`track-mark track--${trackRarity}`}>•</text>
+      {claws !== null && claws > 0 && (
+        <g className="claw-marks" transform={`translate(${node.x + 12} ${node.y - 14})`}>
+          {Array.from({ length: claws }, (_, i) => (
+            <path key={i} d={`M ${i * 5} 6 L ${i * 5 + 4} -6`} />
+          ))}
+        </g>
       )}
     </g>
   );

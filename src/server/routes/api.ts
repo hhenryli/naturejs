@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { context, redis, reddit } from '@devvit/web/server';
 import { generateIsland} from '../../shared/island/generate';
 import { loadGame, saveGame, resetGame } from './gameStore';
+import { investigate } from '../../shared/island/game';
 import { getLeaderboard, getScore, saveScore } from './leaderboard';
 
 import {
@@ -13,7 +14,8 @@ import {
 } from '../../shared/api';
 import { toPublicView } from '../../shared/island/utils';
 import { getDate } from './gameStore';
-import { move } from '../../shared/island/game';
+import { endDay, move } from '../../shared/island/game';
+import { GameState } from '../../shared/island/types';
 
 type ErrorResponse = {
   status: 'error';
@@ -72,7 +74,7 @@ api.get('/game', async (c) => {
         status: "error",
         message: "user id is required but missing from context"
       },
-      400
+      401
     );
   }
 
@@ -82,6 +84,7 @@ api.get('/game', async (c) => {
   return c.json<GameStateResponse> ({
     type: 'state',
     userId: userId,
+    date: date,
     state: toPublicView(island, state)
   });
 })
@@ -129,7 +132,9 @@ api.post('/game/move', async(c) => {
   
     const currState = await loadGame(date, userId, island);
     const next = move(island, currState, target);
-    saveGame(date, userId, next);
+    console.log('from', currState.position, 'to', target, 'camp', island.campId,
+    'landed', next.position, 'event', next.lastEvent);
+    await saveGame(date, userId, next);
 
 
     if (next.status === 'dayOver' && currState.status !== 'dayOver') {
@@ -140,6 +145,7 @@ api.post('/game/move', async(c) => {
     return c.json<GameStateResponse> ({
       type: 'state',
       userId: userId,
+      date: date,
       state: toPublicView(island, next)
     });
   } catch(error) {
@@ -148,59 +154,6 @@ api.post('/game/move', async(c) => {
       {
         status: 'error',
         message: 'Error saving state',
-      },
-      500
-    );
-  }
-})
-
-api.get('/game/leaderboard', async(c) => {
-  const { username } = context;
-
-  if (!username) {
-    console.error("API Game Error: User ID not found");
-    return c.json<ErrorResponse>(
-      {
-        status: "error",
-        message: "user id is required but missing from context"
-      },
-      400
-    );
-  }
-
-  try {
-    const date = getDate();
-    const {totalPlayers, rank, score, top} = await getLeaderboard(date, username);
-    let percentile: number | null;
-    let bottomUpRank: number | null;
-
-    if (totalPlayers === 1) percentile = 1;
-    if (rank === undefined) {
-      bottomUpRank = null;
-      percentile = null;
-    } else {
-      percentile = Math.round(rank / (totalPlayers - 1) * 100);
-      bottomUpRank = totalPlayers - rank;
-    }
-
-
-
-    return c.json<LeaderboardResponse>({
-      type: 'leaderboard',
-      username: username,
-      score: score ?? null,
-      totalPlayers: totalPlayers,
-      rank: bottomUpRank ?? null,
-      percentile: percentile,
-      top: top
-    });
-  } catch(error) {
-    console.log("made it here");
-    console.error("API Get error: could not get leaderboard", error);
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'Error getting leaderboard stats',
       },
       500
     );
@@ -243,6 +196,7 @@ api.post('/game/reset', async(c) => {
     return c.json<GameStateResponse> ({
       type: 'state',
       userId: userId,
+      date: date,
       state: toPublicView(island, newGameState)
     });
   } catch(error) {
@@ -256,3 +210,157 @@ api.post('/game/reset', async(c) => {
     );
   }
 })
+
+api.post('/game/investigate', async (c) => {
+  const { target } = await c.req.json();
+  const { userId, username } = context;
+
+  if (!userId) {
+    console.error("API Game Error: User ID not found");
+    return c.json<ErrorResponse>(
+      {
+        status: "error",
+        message: "user id is required but missing from context"
+      },
+      400
+    );
+  }
+
+  if (!username) {
+    console.error("API Game Error: Username not found");
+    return c.json<ErrorResponse>(
+      {
+        status: "error",
+        message: "username not found"
+      },
+      403
+    );
+  }
+
+  if (typeof target !== 'number') {
+    return c.json<ErrorResponse>({ status: 'error', message: 'target not valid' }, 400);
+  }
+  
+  // same userId/username checks as /game/move
+  const date = getDate();
+  const island = generateIsland(date);
+  const state = await loadGame(date, userId, island);
+  const next = investigate(island, state, target);
+  await saveGame(date, userId, next);
+
+  if (next.status === 'dayOver' && state.status !== 'dayOver') {
+    const score = getScore({ banked: next.banked, contents: island.contents }) * 100 + next.daylight;
+    await saveScore(date, username, score);
+  }
+  return c.json<GameStateResponse>({ type: 'state', userId, date, state: toPublicView(island, next) });
+});
+
+
+api.post('/game/end', async(c) => {
+  const { userId, username } = context;
+
+  if (!userId) {
+    console.error("API Game Error: User id not found");
+    return c.json<ErrorResponse>(
+      {
+        status: "error",
+        message: "user id not found"
+      },
+      400
+    );
+  }
+
+  if (!username) {
+    console.error("API Game Error: Username not found");
+    return c.json<ErrorResponse>(
+      {
+        status: "error",
+        message: "username not found"
+      },
+      400
+    );
+  }
+
+  const date = getDate();
+  const island = generateIsland(date);
+  const state: GameState = await loadGame(date, userId, island);
+
+  if (state.status === 'dayOver') return c.json<GameStateResponse>({
+    type: 'state',
+    userId: userId,
+    date: date,
+    state: toPublicView(island, state),
+  })
+
+  if (state.position !== island.campId) {
+    return c.json<ErrorResponse>({
+      status: 'error',
+      message: 'Not at camp'
+    },
+    400
+    );
+  }
+
+  const endedState = endDay(state);
+  await saveGame(date, userId, endedState);
+  await saveScore(date, username, getScore( {banked: endedState.banked, contents: island.contents}));
+
+  return c.json<GameStateResponse>({
+    type: 'state',
+    userId: userId,
+    date: date,
+    state: toPublicView(island, endedState),
+  })
+})
+
+api.get('/game/leaderboard', async(c) => {
+  const { username } = context;
+
+  if (!username) {
+    console.error("API Game Error: User ID not found");
+    return c.json<ErrorResponse>(
+      {
+        status: "error",
+        message: "user id is required but missing from context"
+      },
+      400
+    );
+  }
+
+  try {
+    const date = getDate();
+    const {totalPlayers, rank, score, top} = await getLeaderboard(date, username);
+    let percentile: number | null;
+    let bottomUpRank: number | null;
+
+    if (totalPlayers === 1) percentile = 1;
+    if (rank === undefined) {
+      bottomUpRank = null;
+      percentile = null;
+    } else {
+      percentile = Math.round(rank / (totalPlayers - 1) * 100);
+      bottomUpRank = totalPlayers - rank;
+    }
+
+    return c.json<LeaderboardResponse>({
+      type: 'leaderboard',
+      username: username,
+      score: score ?? null,
+      totalPlayers: totalPlayers,
+      rank: bottomUpRank ?? null,
+      percentile: percentile,
+      top: top
+    });
+  } catch(error) {
+    console.log("made it here");
+    console.error("API Get error: could not get leaderboard", error);
+    return c.json<ErrorResponse>(
+      {
+        status: 'error',
+        message: 'Error getting leaderboard stats',
+      },
+      500
+    );
+  }
+})
+
